@@ -46,6 +46,8 @@ static struct shellcore_patch shellcore_patches_1420_retail[] = {
 
     // Launch gate: ignore trophyCheck/trophyInstall failures, as on 14.23. Sites come from the 14.23 dump, so they are byte-guarded.
     {0x7F9F1C, "\x31\xc0\x90\x90\x90\x90", 6, "\x0f\x88\x6e\x0d\x00\x00\x4c\x8d\xbd\xe0\x7e\xff\xff", 13},
+    // Launch gate: skip the sceNpManagerIntGetSigninState() 'not signed_up' check (0x80a40020) in CheckPrepareProcessLaunchPkgApp.
+    {0x7D65C3, "\x90\x90\x90\x90\x90\x90", 6, "\x0f\x84\x53\x02\x00\x00", 6},
     {0x820F4B, "\x90\x90", 2, "\x78\x07\xb3\x01\xe9\xc2\x00\x00\x00", 9},
 };
 
