@@ -11,12 +11,15 @@
 /* Rate classes, one token bucket each: per-event lines, failures, high-volume pass-through calls. */
 enum { KLOGK_ROUTINE, KLOGK_URGENT, KLOGK_BULK, KLOGK_CLASSES };
 void klogk(int cls, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+void klogk_force(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 /* Logs n == 1, 2, 4, 8, ...: bounded output for counters that can storm. */
 static inline int klogk_sampled(uint64_t n)
 {
     return n && !(n & (n - 1));
 }
 #define KLOGK(...) klogk(__VA_ARGS__)
+#define KLOGKF(...) klogk_force(__VA_ARGS__)
 #else
 #define KLOGK(...) do {} while(0)
+#define KLOGKF(...) do {} while(0)
 #endif

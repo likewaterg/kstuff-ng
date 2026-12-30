@@ -406,6 +406,10 @@ static const uint64_t dbgregs_for_ioctl[6] = {
 
 static uint64_t s_ioctl_probe_uva;
 static uint32_t s_ioctl_probe_com;
+static uint32_t s_ioctl_probe_logged;
+static uint32_t s_ioctl_probe_exit_logged;
+#define PROBE_IOCTL_CAP 64
+#define PROBE_NMOUNT_CAP 24
 
 void npdrm_ioctl_probe_exit(void)
 {
@@ -418,9 +422,17 @@ void npdrm_ioctl_probe_exit(void)
         if(out)
             copy_from_user_va(&endt, out + 0x18, sizeof(endt));
     }
-    KLOGK(KLOGK_ROUTINE, "ioctlx com=%x st=%x out=%lx endt=%lx",
-          s_ioctl_probe_com, st, out, endt);
+    if(s_ioctl_probe_exit_logged < PROBE_IOCTL_CAP)
+    {
+        s_ioctl_probe_exit_logged++;
+        uint64_t sbl_flag = 0;
+        kpeek64_checked((uint64_t)sceSblServiceMailbox + 0x2f8cf48ull, &sbl_flag);
+        KLOGKF("ioctlx com=%x st=%x out=%lx endt=%lx flag=%lx",
+               s_ioctl_probe_com, st, out, endt, sbl_flag);
+    }
 }
+
+static uint32_t s_nmount_probe_logged;
 
 void nmount_ppkg_probe(uint64_t *regs)
 {
@@ -429,7 +441,33 @@ void nmount_ppkg_probe(uint64_t *regs)
         return;
     if(nuap.iovcnt == 0 || nuap.iovcnt > 0x40)
         return;
-    for(uint32_t i = 0; i + 1 < nuap.iovcnt; i++)
+    if(s_nmount_probe_logged < PROBE_NMOUNT_CAP)
+    {
+        char names[200];
+        uint32_t nlen = 0;
+        for(uint32_t i = 0; i + 1 < nuap.iovcnt; i += 2)
+        {
+            struct { uint64_t base; uint64_t len; } iov;
+            if(copy_from_user_va(&iov, nuap.iovp + (uint64_t)i * 16, 16))
+                continue;
+            if(iov.len < 2 || iov.len > 20)
+                continue;
+            char nm[24];
+            memset(nm, 0, sizeof(nm));
+            if(copy_from_user_va(nm, iov.base, iov.len))
+                continue;
+            if(nlen + iov.len + 2 >= sizeof(names))
+                break;
+            if(nlen)
+                names[nlen++] = ',';
+            memcpy(names + nlen, nm, iov.len);
+            nlen += (uint32_t)iov.len;
+        }
+        names[nlen] = 0;
+        s_nmount_probe_logged++;
+        KLOGKF("nmopt nmount cnt=%x names=%s", nuap.iovcnt, names);
+    }
+    for(uint32_t i = 0; i + 1 < nuap.iovcnt; i += 2)
     {
         struct { uint64_t base; uint64_t len; } iov;
         if(copy_from_user_va(&iov, nuap.iovp + (uint64_t)i * 16, 16))
@@ -456,9 +494,13 @@ void nmount_ppkg_probe(uint64_t *regs)
             copy_from_user_va(&f38, val.base + 0x38, 4);
             copy_from_user_va(&f40, val.base + 0x40, 8);
         }
-        KLOGK(KLOGK_ROUTINE,
-              "nmopt ppkg len=%lx f18=%lx f20=%lx f28=%lx f30=%lx f38=%x f40=%lx",
-              val.len, f18, f20, f28, f30, f38, f40);
+        static uint32_t s_ppkg_logged;
+        if(s_ppkg_logged < PROBE_IOCTL_CAP)
+        {
+            s_ppkg_logged++;
+            KLOGKF("nmopt ppkg len=%lx f18=%lx f20=%lx f28=%lx f30=%lx f38=%x f40=%lx",
+                   val.len, f18, f20, f28, f30, f38, f40);
+        }
         return;
     }
 }
@@ -498,9 +540,6 @@ void handle_ioctl_syscall(uint64_t *regs)
              * handler (and SAMU) instead of emulating the result.  Probe the
              * SBL ready flag and the ioctl status at syscall exit. */
             observe_syscall_armed(KSTUFF_SYSCALL_IOCTL);
-            uint64_t sbl_flag = 0;
-            kpeek64_checked((uint64_t)sceSblServiceMailbox + 0x2f8cf48ull, &sbl_flag);
-            KLOGK(KLOGK_ROUTINE, "ioctl com=%x flag=%lx", (unsigned)com, sbl_flag);
             s_ioctl_probe_uva = (uint64_t)uap.data;
             s_ioctl_probe_com = (uint32_t)com;
             start_syscall_with_exit_hook(regs, SYSCALL_EXIT_IOCTL_PROBE);

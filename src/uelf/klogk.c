@@ -358,6 +358,20 @@ static void klogk_write(const struct klogk_line* line)
     klogk_count(&shared_area.klogk.lines);
 }
 
+static void klogk_emit(uint64_t seq, const char* fmt, __builtin_va_list ap)
+{
+    struct klogk_line line;
+    line.len = 0;
+    klogk_puts(&line, "kstuff-k: #");
+    klogk_putu(&line, seq, 10);
+    klogk_puts(&line, " t=");
+    klogk_putu(&line, uelf_rdtsc() >> 20, 10);
+    klogk_putc(&line, ' ');
+    klogk_vformat(&line, fmt, ap);
+    line.text[line.len++] = '\n';
+    klogk_write(&line);
+}
+
 void klogk(int cls, const char* fmt, ...)
 {
     if(!uelf_is_no_tf())
@@ -375,19 +389,29 @@ void klogk(int cls, const char* fmt, ...)
         klogk_count(&shared_area.klogk.rate);
         return;
     }
-    struct klogk_line line;
-    line.len = 0;
-    klogk_puts(&line, "kstuff-k: #");
-    klogk_putu(&line, seq, 10);
-    klogk_puts(&line, " t=");
-    klogk_putu(&line, uelf_rdtsc() >> 20, 10);
-    klogk_putc(&line, ' ');
     __builtin_va_list ap;
     __builtin_va_start(ap, fmt);
-    klogk_vformat(&line, fmt, ap);
+    klogk_emit(seq, fmt, ap);
     __builtin_va_end(ap);
-    line.text[line.len++] = '\n';
-    klogk_write(&line);
+}
+
+/* Bypasses the token bucket; callers must bound how often they use it. */
+void klogk_force(const char* fmt, ...)
+{
+    if(!uelf_is_no_tf())
+        return;
+    if(!__atomic_load_n(&shared_area.klogk.kdata, __ATOMIC_ACQUIRE))
+        return;
+    const uint64_t seq = __atomic_fetch_add(&shared_area.klogk.seq, 1, __ATOMIC_RELAXED);
+    if(!klogk_resolve())
+    {
+        klogk_count(&shared_area.klogk.bad);
+        return;
+    }
+    __builtin_va_list ap;
+    __builtin_va_start(ap, fmt);
+    klogk_emit(seq, fmt, ap);
+    __builtin_va_end(ap);
 }
 
 #endif
