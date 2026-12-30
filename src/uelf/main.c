@@ -214,6 +214,8 @@ void handle_syscall(uint64_t* regs, int allow_kekcall)
             RETURN_HANDLE_SYSCALL();
         METRIC_INC(syscall_fpkg_dispatches);
         observe_syscall_armed(KSTUFF_SYSCALL_NMOUNT);
+        if(uelf_is_no_tf())
+            nmount_ppkg_probe(regs);
         handle_fpkg_syscall(regs, 1, is_fpkg);
         RETURN_HANDLE_SYSCALL();
     }

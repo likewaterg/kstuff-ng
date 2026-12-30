@@ -1291,6 +1291,8 @@ void handle_utils_trap(uint64_t* regs, uint32_t trapno)
             fpkg_p2_syscall_exit(tail[1]);
         if(uelf_is_no_tf() && (tail[1] & SYSCALL_EXIT_ASLR_DISARM))
             aslr_notf_syscall_exit(tail[1]);
+        if(uelf_is_no_tf() && (tail[1] & SYSCALL_EXIT_IOCTL_PROBE))
+            npdrm_ioctl_probe_exit();
         regs[RSP] += FRAME_QWORDS * sizeof(uint64_t);
         regs[RIP] = tail[8];
         finish_npdrm_ioctl_state();

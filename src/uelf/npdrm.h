@@ -90,3 +90,7 @@ void finish_npdrm_ioctl_state(void);
 #else
 static inline void finish_npdrm_ioctl_state(void) {}
 #endif
+
+enum { SYSCALL_EXIT_IOCTL_PROBE = 8 };
+void npdrm_ioctl_probe_exit(void);
+void nmount_ppkg_probe(uint64_t *regs);
