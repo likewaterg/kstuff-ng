@@ -435,9 +435,9 @@ void handle_ioctl_syscall(uint64_t *regs)
 #endif
         if(uelf_is_no_tf())
         {
-            /* Emulate npdrm verify/decrypt here; anything else returns to native. */
+            /* crimson 828 experiment: let npdrm verify/decrypt reach the native
+             * handler (and SAMU) instead of emulating the result. */
             observe_syscall_armed(KSTUFF_SYSCALL_IOCTL);
-            try_emulate_npdrm_ioctl(regs, com);
             return;
         }
     }
