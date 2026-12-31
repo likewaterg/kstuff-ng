@@ -328,7 +328,9 @@ int main(void)
         klog_printf("kstuff-ng: preparing FPKG resume gate\n");
         int fpkg_resume_gate_rv = fpkg_manager_prepare_resume_gate();
         klog_printf("kstuff-ng: fpkg_manager_prepare_resume_gate -> %d\n", fpkg_resume_gate_rv);
-        if(fpkg_resume_gate_rv)
+        if(fpkg_resume_gate_rv == 2)
+            klog_printf("kstuff-ng: already resident; proceeding to core_main for live shellcore repatch\n");
+        else if(fpkg_resume_gate_rv)
             return 1;
     }
     else

@@ -1758,8 +1758,8 @@ int fpkg_manager_prepare_resume_gate(void)
                (unsigned long long)probe_result);
     if(probe_result == 0)
     {
-        klog_printf("kstuff-ng: fpkg-resume: kstuff already resident; refusing to replace live core memory\n");
-        return -1;
+        klog_printf("kstuff-ng: fpkg-resume: kstuff already resident; keeping live core memory\n");
+        return 2;
     }
     /* OPENABLE | MULTI | FIFO, so the injected ShellCore wrapper can open it. */
     if(sceKernelCreateEventFlag(&g_resume_gate, FPKG_RESUME_EVENT_NAME,
