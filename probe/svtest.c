@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <sys/statvfs.h>
-#include <sys/statfs.h>
+#include <sys/mount.h>
 #include <ps5/klog.h>
 
 int main(void) {
