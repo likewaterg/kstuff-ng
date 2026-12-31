@@ -1597,6 +1597,8 @@ static int scan_and_patch_sbl_deact_expired2(
     return 0;
 }
 
+static int shellcore_repatch_only;
+
 static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patches)
 {
     shellcore_patch_failure = 0;
@@ -1667,6 +1669,8 @@ static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patch
             return -1;
     }
     LOAD_LOG("kstuff-ng: DIAG S4 %lu inline patches written; fpkg hook next\n", (unsigned long)n_patches); diag_settle(120000);
+    if(shellcore_repatch_only)
+        return 0;
     if(install_fpkg_hook
     && install_shellcore_fpkg_hook(pid, shellcore_base, text_end,
                                   dmap, cr3, &locked))
@@ -1728,8 +1732,16 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     klog_printf("kstuff-ng: libkernel kekcall gate=%p\n", p_kekcall);
     if(!kekcall(0, 0, 0, 0, 0, 0, 0xffffffff00000027))
     {
+        klog_printf("kstuff-ng: already loaded; re-applying shellcore patches\n");
+        size_t n_repatch;
+        const struct shellcore_patch* repatch = get_shellcore_patches(&n_repatch);
+        if(repatch && n_repatch)
+        {
+            shellcore_repatch_only = 1;
+            int rc = patch_shellcore(repatch, n_repatch);
+            klog_printf("kstuff-ng: live shellcore repatch rc=%d n=%zu\n", rc, n_repatch);
+        }
         notify("ps5-kstuff is already loaded");
-        klog_printf("kstuff-ng: already loaded\n");
         return 1;
     }
     klog_printf("kstuff-ng: kekcall ok\n");
