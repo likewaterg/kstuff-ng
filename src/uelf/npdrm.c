@@ -426,7 +426,7 @@ void npdrm_ioctl_probe_exit(void)
     {
         s_ioctl_probe_exit_logged++;
         uint64_t sbl_flag = 0;
-        kpeek64_checked((uint64_t)sceSblServiceMailbox + 0x2f8cf48ull, &sbl_flag);
+        kpeek64_checked((uint64_t)sceSblServiceMailbox + 0x2f8c958ull, &sbl_flag);
         KLOGKF("ioctlx com=%x st=%x out=%lx endt=%lx flag=%lx",
                s_ioctl_probe_com, st, out, endt, sbl_flag);
     }
@@ -435,16 +435,9 @@ void npdrm_ioctl_probe_exit(void)
 static uint32_t s_nmount_probe_logged;
 static uint32_t s_ppkg_try;
 
-/* (high u32 at 0x3c, field60 at 0x38) test matrix. */
-static const struct { uint32_t hi; uint32_t lo; } s_ppkg_tests[6] = {
-    {0xe0000001u, 0x104u},
-    {0xe0010001u, 0x104u},
-    {0xe0010001u, 0x101u},
-    {0xe0010001u, 0x10au},
-    {0xe0000001u, 0x10au},
-    {0x00000001u, 0x104u},
-};
-
+/* probe5: sample SBL/SAMU driver state at nmount time and force the
+ * "sbl driver ready" flag if it is down.  field60 stays 0x104, flag word
+ * stays 0xe0000001 (the package's own values). */
 void nmount_ppkg_probe(uint64_t *regs)
 {
     struct { uint64_t iovp; uint32_t iovcnt; uint32_t flags; } nuap;
@@ -465,25 +458,22 @@ void nmount_ppkg_probe(uint64_t *regs)
             continue;
         if(memcmp(name, "ppkg_opt", 8) != 0)
             continue;
-        uint32_t vi = (i + 1 < nuap.iovcnt) ? i + 1 : i - 1;
-        struct { uint64_t base; uint64_t len; } val;
-        if(copy_from_user_va(&val, nuap.iovp + (uint64_t)vi * 16, 16))
-            return;
-        if(val.len < 0x90)
-            return;
-        uint32_t cur_lo = 0, cur_hi = 0;
-        copy_from_user_va(&cur_lo, val.base + 0x38, 4);
-        copy_from_user_va(&cur_hi, val.base + 0x3c, 4);
+        uint64_t base = (uint64_t)sceSblServiceMailbox;
+        uint64_t sbl_flag = 0, sbl_ctx = 0, sbl_shmem = 0, slotmap = 0;
+        kpeek64_checked(base + 0x2f8c958ull, &sbl_flag);
+        kpeek64_checked(base + 0x2f8c930ull, &sbl_ctx);
+        kpeek64_checked(base + 0x2f8c980ull, &sbl_shmem);
+        kpeek64_checked(base + 0x34c11d0ull, &slotmap);
         uint32_t idx = s_ppkg_try++;
-        uint32_t t = idx % 6;
-        uint32_t want_lo = s_ppkg_tests[t].lo;
-        uint32_t want_hi = s_ppkg_tests[t].hi;
-        if(want_lo != cur_lo)
-            copy_to_user_va(val.base + 0x38, &want_lo, 4);
-        if(want_hi != cur_hi)
-            copy_to_user_va(val.base + 0x3c, &want_hi, 4);
-        KLOGKF("pkghl idx=%u lo=%x wantlo=%x hi=%x wanthi=%x",
-               idx, cur_lo, want_lo, cur_hi, want_hi);
+        KLOGKF("sblp idx=%u flag=%lx ctx=%lx shm=%lx map=%lx",
+               idx, sbl_flag, sbl_ctx, sbl_shmem, slotmap);
+        if(sbl_flag == 0)
+        {
+            kpoke64(base + 0x2f8c958ull, 1);
+            uint64_t f2 = 0;
+            kpeek64_checked(base + 0x2f8c958ull, &f2);
+            KLOGKF("sblp idx=%u forced flag=%lx", idx, f2);
+        }
         return;
     }
 }
