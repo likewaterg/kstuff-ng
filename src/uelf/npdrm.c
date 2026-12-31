@@ -433,6 +433,11 @@ void npdrm_ioctl_probe_exit(void)
 }
 
 static uint32_t s_nmount_probe_logged;
+static uint32_t s_ppkg_try;
+
+static const uint32_t s_ppkg_variants[8] = {
+    0x104, 0x101, 0x103, 0x106, 0x109, 0x10a, 0x10c, 0x10d
+};
 
 void nmount_ppkg_probe(uint64_t *regs)
 {
@@ -443,23 +448,35 @@ void nmount_ppkg_probe(uint64_t *regs)
         return;
     if(s_nmount_probe_logged < PROBE_NMOUNT_CAP)
     {
-        char names[200];
+        char names[400];
         uint32_t nlen = 0;
-        for(uint32_t i = 0; i + 1 < nuap.iovcnt; i += 2)
+        for(uint32_t i = 0; i < nuap.iovcnt; i++)
         {
             struct { uint64_t base; uint64_t len; } iov;
             if(copy_from_user_va(&iov, nuap.iovp + (uint64_t)i * 16, 16))
                 continue;
-            if(iov.len < 2 || iov.len > 20)
+            if(iov.len < 2 || iov.len > 24)
                 continue;
-            char nm[24];
+            char nm[28];
             memset(nm, 0, sizeof(nm));
             if(copy_from_user_va(nm, iov.base, iov.len))
                 continue;
-            if(nlen + iov.len + 2 >= sizeof(names))
+            uint32_t ok = 1;
+            for(uint32_t k = 0; k < iov.len; k++)
+            {
+                char c = nm[k];
+                if(c == 0)
+                    break;
+                if(c < 0x20 || c > 0x7e) { ok = 0; break; }
+            }
+            if(!ok)
+                continue;
+            if(nlen + iov.len + 8 >= sizeof(names))
                 break;
             if(nlen)
                 names[nlen++] = ',';
+            names[nlen++] = (char)('0' + (i % 10));
+            names[nlen++] = ':';
             memcpy(names + nlen, nm, iov.len);
             nlen += (uint32_t)iov.len;
         }
@@ -467,40 +484,42 @@ void nmount_ppkg_probe(uint64_t *regs)
         s_nmount_probe_logged++;
         KLOGKF("nmopt nmount cnt=%x names=%s", nuap.iovcnt, names);
     }
-    for(uint32_t i = 0; i + 1 < nuap.iovcnt; i += 2)
+    for(uint32_t i = 0; i < nuap.iovcnt; i++)
     {
         struct { uint64_t base; uint64_t len; } iov;
         if(copy_from_user_va(&iov, nuap.iovp + (uint64_t)i * 16, 16))
             continue;
-        if(iov.len < 8 || iov.len > 31)
+        if(iov.len < 8 || iov.len > 16)
             continue;
-        char name[32];
+        char name[20];
         memset(name, 0, sizeof(name));
         if(copy_from_user_va(name, iov.base, iov.len))
             continue;
         if(memcmp(name, "ppkg_opt", 8) != 0)
             continue;
+        uint32_t vi = (i + 1 < nuap.iovcnt) ? i + 1 : i - 1;
         struct { uint64_t base; uint64_t len; } val;
-        if(copy_from_user_va(&val, nuap.iovp + (uint64_t)(i + 1) * 16, 16))
+        if(copy_from_user_va(&val, nuap.iovp + (uint64_t)vi * 16, 16))
             return;
-        uint64_t f18 = 0, f20 = 0, f28 = 0, f30 = 0, f40 = 0;
-        uint32_t f38 = 0;
-        if(val.len >= 0x48)
+        if(val.len < 0x90)
+            return;
+        uint64_t q[18];
+        for(uint32_t k = 0; k < 18; k++)
+            copy_from_user_va(&q[k], val.base + (uint64_t)k * 8, 8);
+        static uint32_t s_ppkg_dump_logged;
+        if(s_ppkg_dump_logged < PROBE_NMOUNT_CAP)
         {
-            copy_from_user_va(&f18, val.base + 0x18, 8);
-            copy_from_user_va(&f20, val.base + 0x20, 8);
-            copy_from_user_va(&f28, val.base + 0x28, 8);
-            copy_from_user_va(&f30, val.base + 0x30, 8);
-            copy_from_user_va(&f38, val.base + 0x38, 4);
-            copy_from_user_va(&f40, val.base + 0x40, 8);
+            s_ppkg_dump_logged++;
+            KLOGKF("ppkg0 %lx %lx %lx %lx %lx %lx", q[0], q[1], q[2], q[3], q[4], q[5]);
+            KLOGKF("ppkg1 %lx %lx %lx %lx %lx %lx", q[6], q[7], q[8], q[9], q[10], q[11]);
+            KLOGKF("ppkg2 %lx %lx %lx %lx %lx %lx", q[12], q[13], q[14], q[15], q[16], q[17]);
         }
-        static uint32_t s_ppkg_logged;
-        if(s_ppkg_logged < PROBE_IOCTL_CAP)
-        {
-            s_ppkg_logged++;
-            KLOGKF("nmopt ppkg len=%lx f18=%lx f20=%lx f28=%lx f30=%lx f38=%x f40=%lx",
-                   val.len, f18, f20, f28, f30, f38, f40);
-        }
+        uint32_t cur = (uint32_t)q[7];
+        uint32_t idx = s_ppkg_try++;
+        uint32_t want = s_ppkg_variants[idx & 7];
+        if(want != cur && copy_to_user_va(val.base + 0x38, &want, 4))
+            KLOGKF("pkg60 write fail idx=%u cur=%x want=%x", idx, cur, want);
+        KLOGKF("pkg60 idx=%u cur=%x want=%x", idx, cur, want);
         return;
     }
 }
