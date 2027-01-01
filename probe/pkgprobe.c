@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <dlfcn.h>
+#include <stdarg.h>
 
 typedef struct {
   const char *uri, *ex_uri, *scenario, *content_id, *name, *icon;
@@ -24,36 +27,44 @@ extern uint32_t sceKernelLoadStartModule(const char *name, size_t argc, const vo
 extern int32_t sceKernelDlsym(int32_t handle, const char *symbol, void **address);
 
 static const char *PKG = "/user/data/dlc/UP4162-PPSA25286_00-DLCA000000000000.pkg";
-static FILE *out;
+static int logfd = -1;
 
 static void logline(const char *s) {
-  if (out) { fputs(s, out); fflush(out); }
+  if (logfd >= 0) write(logfd, s, strlen(s));
+}
+
+static void logf(const char *fmt, ...) {
+  char buf[1024];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  logline(buf);
 }
 
 int main(void) {
-  out = fopen("/data/pkgprobe.txt", "w");
+  logfd = open("/data/pkgprobe.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
   static meta_t m;
   static info_t info;
   static playgo_t pg;
   static status_t st;
-  char buf[1024];
   logline("pkgprobe: start\n");
+  void *hnet = dlopen("/system/common/lib/libSceNet.sprx", RTLD_LAZY);
+  logf("pkgprobe: dlopen SceNet=%p\n", hnet);
   int res = 0;
+  uint32_t hn = sceKernelLoadStartModule("libSceNet.sprx", 0, NULL, 0, NULL, &res);
+  logf("pkgprobe: load SceNet=0x%x res=%d\n", hn, res);
   uint32_t h = sceKernelLoadStartModule("/system/common/lib/libSceAppInstUtil.sprx", 0, NULL, 0, NULL, &res);
-  snprintf(buf, sizeof(buf), "pkgprobe: load handle=0x%x res=%d\n", h, res);
-  logline(buf);
-  if (!h) { logline("pkgprobe: done\n"); if (out) fclose(out); return 0; }
+  logf("pkgprobe: load AppInstUtil=0x%x res=%d\n", h, res);
+  if (!h) { logline("pkgprobe: done\n"); return 0; }
   void *init_fn = NULL, *install_fn = NULL, *status_fn = NULL;
   int r1 = sceKernelDlsym((int32_t)h, "sceAppInstUtilInitialize", &init_fn);
   int r2 = sceKernelDlsym((int32_t)h, "sceAppInstUtilInstallByPackage", &install_fn);
   int r3 = sceKernelDlsym((int32_t)h, "sceAppInstUtilGetInstallStatus", &status_fn);
-  snprintf(buf, sizeof(buf), "pkgprobe: dlsym r=%d/%d/%d init=%p install=%p status=%p\n",
-           r1, r2, r3, init_fn, install_fn, status_fn);
-  logline(buf);
-  if (!init_fn || !install_fn || !status_fn) { logline("pkgprobe: done\n"); if (out) fclose(out); return 0; }
+  logf("pkgprobe: dlsym r=%d/%d/%d init=%p install=%p status=%p\n", r1, r2, r3, init_fn, install_fn, status_fn);
+  if (!init_fn || !install_fn || !status_fn) { logline("pkgprobe: done\n"); return 0; }
   int ir = ((int (*)(void))init_fn)();
-  snprintf(buf, sizeof(buf), "pkgprobe: init rc=%d\n", ir);
-  logline(buf);
+  logf("pkgprobe: init rc=%d\n", ir);
   memset(&m, 0, sizeof(m));
   memset(&info, 0, sizeof(info));
   memset(&pg, 0, sizeof(pg));
@@ -65,8 +76,7 @@ int main(void) {
   m.icon = "";
   int rc = ((int (*)(meta_t *, info_t *, playgo_t *))install_fn)(&m, &info, &pg);
   info.content_id[47] = 0;
-  snprintf(buf, sizeof(buf), "pkgprobe: install rc=0x%08x content_id='%s' type=%d platform=%d\n", rc, info.content_id, info.type, info.platform);
-  logline(buf);
+  logf("pkgprobe: install rc=0x%08x content_id='%s' type=%d platform=%d\n", rc, info.content_id, info.type, info.platform);
   if (rc == 0) {
     for (int i = 0; i < 60; i++) {
       memset(&st, 0, sizeof(st));
@@ -74,17 +84,15 @@ int main(void) {
       st.status[15] = 0;
       st.error.description[511] = 0;
       st.error.type[8] = 0;
-      snprintf(buf, sizeof(buf), "pkgprobe: poll %d sr=0x%08x status='%s' dl=%llu total=%llu err=0x%08x etype='%s' desc='%s'\n",
-               i, sr, st.status, (unsigned long long)st.downloaded,
-               (unsigned long long)st.total, (unsigned)st.error.code,
-               st.error.type, st.error.description);
-      logline(buf);
+      logf("pkgprobe: poll %d sr=0x%08x status='%s' dl=%llu total=%llu err=0x%08x etype='%s' desc='%s'\n",
+           i, sr, st.status, (unsigned long long)st.downloaded,
+           (unsigned long long)st.total, (unsigned)st.error.code,
+           st.error.type, st.error.description);
       if (!strcmp(st.status, "completed") || !strcmp(st.status, "playable") || !strcmp(st.status, "error"))
         break;
       sleep(1);
     }
   }
   logline("pkgprobe: done\n");
-  if (out) fclose(out);
   return 0;
 }
