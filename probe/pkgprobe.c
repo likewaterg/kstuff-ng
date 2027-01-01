@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <ps5/klog.h>
 
 typedef struct {
@@ -21,10 +22,6 @@ typedef struct {
   int32_t local_copy_percent; bool copy_only;
 } status_t;
 
-extern int sceAppInstUtilInitialize(void);
-extern int sceAppInstUtilInstallByPackage(meta_t *, info_t *, playgo_t *);
-extern int sceAppInstUtilGetInstallStatus(const char *, status_t *);
-
 static const char *PKG = "/user/data/dlc/UP4162-PPSA25286_00-DLCA000000000000.pkg";
 static FILE *out;
 
@@ -35,16 +32,27 @@ static void logline(const char *s) {
 int main(void) {
   out = fopen("/data/pkgprobe.txt", "w");
   logline("pkgprobe: start\n");
-  klog_printf("pkgprobe: start\n");
   static meta_t m;
   static info_t info;
   static playgo_t pg;
   static status_t st;
   char buf[1024];
-  int ir = sceAppInstUtilInitialize();
+  void *h = dlopen("/system/common/lib/libSceAppInstUtil.sprx", RTLD_LAZY);
+  snprintf(buf, sizeof(buf), "pkgprobe: dlopen=%p err='%s'\n", h, h ? "" : (dlerror() ? dlerror() : "null"));
+  logline(buf);
+  if (!h) { logline("pkgprobe: done\n"); if (out) fclose(out); return 0; }
+  int (*init_fn)(void) = (int (*)(void))dlsym(h, "sceAppInstUtilInitialize");
+  int (*install_fn)(meta_t *, info_t *, playgo_t *) =
+      (int (*)(meta_t *, info_t *, playgo_t *))dlsym(h, "sceAppInstUtilInstallByPackage");
+  int (*status_fn)(const char *, status_t *) =
+      (int (*)(const char *, status_t *))dlsym(h, "sceAppInstUtilGetInstallStatus");
+  snprintf(buf, sizeof(buf), "pkgprobe: syms init=%p install=%p status=%p\n",
+           (void *)init_fn, (void *)install_fn, (void *)status_fn);
+  logline(buf);
+  if (!init_fn || !install_fn || !status_fn) { logline("pkgprobe: done\n"); if (out) fclose(out); return 0; }
+  int ir = init_fn();
   snprintf(buf, sizeof(buf), "pkgprobe: init rc=%d\n", ir);
   logline(buf);
-  klog_printf("pkgprobe: init rc=%d\n", ir);
   memset(&m, 0, sizeof(m));
   memset(&info, 0, sizeof(info));
   memset(&pg, 0, sizeof(pg));
@@ -54,15 +62,14 @@ int main(void) {
   m.content_id = "";
   m.name = "Crimson Desert DLC";
   m.icon = "";
-  int rc = sceAppInstUtilInstallByPackage(&m, &info, &pg);
+  int rc = install_fn(&m, &info, &pg);
   info.content_id[47] = 0;
   snprintf(buf, sizeof(buf), "pkgprobe: install rc=0x%08x content_id='%s' type=%d platform=%d\n", rc, info.content_id, info.type, info.platform);
   logline(buf);
-  klog_printf("pkgprobe: install rc=0x%08x content_id='%s' type=%d platform=%d\n", rc, info.content_id, info.type, info.platform);
   if (rc == 0) {
     for (int i = 0; i < 60; i++) {
       memset(&st, 0, sizeof(st));
-      int sr = sceAppInstUtilGetInstallStatus(info.content_id, &st);
+      int sr = status_fn(info.content_id, &st);
       st.status[15] = 0;
       st.error.description[511] = 0;
       st.error.type[8] = 0;
@@ -77,7 +84,6 @@ int main(void) {
     }
   }
   logline("pkgprobe: done\n");
-  klog_printf("pkgprobe: done\n");
   if (out) fclose(out);
   return 0;
 }
