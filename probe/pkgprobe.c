@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <ps5/kernel.h>
+#include <ps5/klog.h>
 
 typedef struct {
   const char *uri, *ex_uri, *scenario, *content_id, *name, *icon;
@@ -44,7 +45,9 @@ static void logf(const char *fmt, ...) {
 }
 
 int main(void) {
+  klog_printf("pkgprobe: main entered\n");
   logfd = open("/data/pkgprobe.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  klog_printf("pkgprobe: open fd=%d\n", logfd);
   static meta_t m;
   static info_t info;
   static playgo_t pg;
