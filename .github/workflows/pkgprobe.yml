@@ -1,0 +1,52 @@
+name: pkgprobe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential binutils clang-18 lld-18 llvm-18 nasm yasm unzip
+
+      - name: Build pinned PS5 Payload SDK
+        env:
+          SDK_REPO: https://github.com/ps5-payload-dev/sdk.git
+          SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+        run: |
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          git clone "$SDK_REPO" "$RUNNER_TEMP/sdk-src"
+          git -C "$RUNNER_TEMP/sdk-src" checkout --detach "$SDK_COMMIT"
+          make -C "$RUNNER_TEMP/sdk-src" \
+            DESTDIR="$RUNNER_TEMP/ps5-payload-sdk" -j"$(nproc)" install
+          test -f "$RUNNER_TEMP/ps5-payload-sdk/toolchain/prospero.mk"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Build pkgprobe.elf
+        run: |
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -o pkgprobe.elf probe/pkgprobe.c -lSceAppInstUtil
+          readelf -h pkgprobe.elf | grep -q ELF64
+          ls -la pkgprobe.elf
+
+      - name: Save artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkgprobe-elf
+          path: pkgprobe.elf
+          if-no-files-found: error
+          retention-days: 7
