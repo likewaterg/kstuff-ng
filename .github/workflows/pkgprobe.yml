@@ -39,7 +39,8 @@ jobs:
       - name: Build pkgprobe.elf
         run: |
           export PATH="/usr/lib/llvm-18/bin:$PATH"
-          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -o pkgprobe.elf probe/pkgprobe.c -L"$PS5_PAYLOAD_SDK/target/lib" -lSceSystemService
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -o pkgprobe.elf probe/pkgprobe.c -L"$PS5_PAYLOAD_SDK/target/lib" -lSceSystemService -lSceUserService
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -std=c11 -O2 -o ps5loop.elf probe/ps5loop.c -L"$PS5_PAYLOAD_SDK/target/lib" -lScePad -lSceUserService -lpthread
           readelf -h pkgprobe.elf | grep -q ELF64
           ls -la pkgprobe.elf
 
@@ -47,6 +48,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pkgprobe-elf
-          path: pkgprobe.elf
+          path: |
+            pkgprobe.elf
+            ps5loop.elf
           if-no-files-found: error
           retention-days: 7
