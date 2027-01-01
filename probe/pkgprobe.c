@@ -8,7 +8,9 @@
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilLaunchApp(const char *titleId, const char **argv, void *param);
 extern int sceSystemServiceLaunchApp(const char *titleId, const char **argv, void *param);
+extern int sceUserServiceInitialize(void *param);
 extern int sceUserServiceGetForegroundUser(uint32_t *userId);
+extern int sceUserServiceGetInitialUser(uint32_t *userId);
 extern int sceLncUtilIsAppLaunched(uint32_t appId);
 
 static int logfd = -1;
@@ -23,10 +25,15 @@ static void plog(const char *fmt, ...) {
 
 int main(void) {
   logfd = open("/data/launchprobe.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  plog("launcher3: start\n");
+  plog("launcher4: start\n");
+  int uinit = sceUserServiceInitialize(NULL);
   uint32_t user = 0;
   int urc = sceUserServiceGetForegroundUser(&user);
-  plog("fguser rc=0x%08x user=%u\n", (unsigned)urc, user);
+  plog("uinit rc=0x%08x fguser rc=0x%08x user=%u\n", (unsigned)uinit, (unsigned)urc, user);
+  if (urc != 0 || user == 0) {
+    int urc2 = sceUserServiceGetInitialUser(&user);
+    plog("initialuser rc=0x%08x user=%u\n", (unsigned)urc2, user);
+  }
   int initrc = sceLncUtilInitialize();
   plog("lncinit rc=0x%08x\n", (unsigned)initrc);
   const char *argv[2] = {NULL, NULL};
@@ -64,6 +71,6 @@ int main(void) {
   }
   sleep(2);
   plog("isAppLaunched(0x18)=%d\n", sceLncUtilIsAppLaunched(0x18));
-  plog("launcher3: done\n");
+  plog("launcher4: done\n");
   return 0;
 }
