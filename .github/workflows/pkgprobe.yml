@@ -39,7 +39,7 @@ jobs:
       - name: Build pkgprobe.elf
         run: |
           export PATH="/usr/lib/llvm-18/bin:$PATH"
-          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -o pkgprobe.elf probe/pkgprobe.c -lSceAppInstUtil -lSceUserService -lSceSystemService -lSceIpmi
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -o pkgprobe.elf probe/pkgprobe.c -lSceAppInstUtil
           readelf -h pkgprobe.elf | grep -q ELF64
           ls -la pkgprobe.elf
 
